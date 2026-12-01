@@ -22,6 +22,22 @@ describe("sanitizeSettings", () => {
     expect(s.tokens[1]!.scopes).toEqual(["read"]);
   });
 
+  it("keeps the capture flag only when it is exactly true", () => {
+    const { record } = createTokenRecord({ name: "a", scopes: ["read", "write"], capture: true });
+    const s = sanitizeSettings({ tokens: [record, { ...record, id: "2", capture: "yes" }, { ...record, id: "3", capture: undefined }] });
+    expect(s.tokens.map((t) => t.capture)).toEqual([true, undefined, undefined]);
+  });
+
+  it("keeps the hook settings when they are valid and falls back to the defaults when they are not", () => {
+    expect(sanitizeSettings({ hookNudgeMinutes: 0, hookPhraseMinutes: 10, hookPhrases: [" remember ", "", 3, "x".repeat(61)] })).toMatchObject({ hookNudgeMinutes: 0, hookPhraseMinutes: 10, hookPhrases: ["remember"] });
+    expect(sanitizeSettings({ hookNudgeMinutes: -1, hookPhraseMinutes: "5", hookPhrases: "x" })).toMatchObject({
+      hookNudgeMinutes: DEFAULT_SETTINGS.hookNudgeMinutes,
+      hookPhraseMinutes: DEFAULT_SETTINGS.hookPhraseMinutes,
+      hookPhrases: DEFAULT_SETTINGS.hookPhrases,
+    });
+    expect(sanitizeSettings({}).hookPhrases).not.toBe(DEFAULT_SETTINGS.hookPhrases);
+  });
+
   it("never stores a plaintext token in settings", () => {
     const { token, record } = createTokenRecord({ name: "a" });
     expect(JSON.stringify(sanitizeSettings({ tokens: [record] }))).not.toContain(token);

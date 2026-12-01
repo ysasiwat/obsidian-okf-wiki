@@ -81,6 +81,28 @@ describe("write tools", () => {
     expect(parseConcept(provider.files.get("K")!.get("a.md")!).frontmatter["generated"]).toMatchObject({ by: "process:nightly" });
   });
 
+  it("gives capture instructions, okf://capture and okf_capture only to a capture token", async () => {
+    const plain = await connect(["read", "write"]);
+    expect(plain.client.getInstructions()).not.toMatch(/Capturing facts/);
+    expect((await plain.client.listPrompts()).prompts.map((p) => p.name)).not.toContain("okf_capture");
+    expect((await plain.client.listResources()).resources.map((r) => r.uri)).not.toContain("okf://capture");
+
+    const { client } = await connect(["read", "write"], { capture: true });
+    expect(client.getInstructions()).toMatch(/Capturing facts[\s\S]*okf:\/\/capture/);
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain("okf_capture");
+    const guide = await client.readResource({ uri: "okf://capture" });
+    expect((guide.contents[0] as { text: string }).text).toMatch(/What not to save/);
+    const p = await client.getPrompt({ name: "okf_capture", arguments: { focus: "database choices" } });
+    expect((p.messages[0]!.content as { text: string }).text).toMatch(/focusing on: database choices[\s\S]*okf:\/\/capture/);
+  });
+
+  it("keeps the longest instructions under the 4096 characters Claude Code keeps", async () => {
+    const { client } = await connect(["read", "write"], { capture: true });
+    // The longest note a server adds today is the headless writable one (src/cli/serve.ts).
+    const note = "Obsidian is closed. Writes work, and new concepts wait for a person to approve them when Obsidian opens.";
+    expect(client.getInstructions()!.length + 2 + note.length).toBeLessThanOrEqual(4096);
+  });
+
   it("serves the authoring prompts", async () => {
     const { client } = await connect(["read", "write"]);
     expect((await client.listPrompts()).prompts.map((p) => p.name).sort()).toEqual(["okf_author_concept", "okf_distill_raw"]);

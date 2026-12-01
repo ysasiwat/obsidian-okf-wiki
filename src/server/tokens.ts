@@ -16,6 +16,8 @@ export interface TokenRecord {
   scopes: Scope[];
   bundles: string[] | "*";
   pathPrefixes: string[];
+  /** Set by the agent installer or the token form; only means something for an agent token with the write scope. */
+  capture?: boolean;
   /** Hex SHA-256 of the token. */
   hash: string;
   createdAt: string;
@@ -38,13 +40,14 @@ export function tokenNameErrors(name: string): string[] {
 }
 
 export function createTokenRecord(
-  input: { name: string; kind?: "agent" | "process"; scopes?: Scope[]; bundles?: string[] | "*"; pathPrefixes?: string[] },
+  input: { name: string; kind?: "agent" | "process"; scopes?: Scope[]; bundles?: string[] | "*"; pathPrefixes?: string[]; capture?: boolean },
   now: Date = new Date(),
 ): { token: string; record: TokenRecord } {
   const errors = tokenNameErrors(input.name);
   if (errors.length > 0) throw new Error(`Invalid token name '${input.name}': ${errors.join(" ")}`);
   const scopes = input.scopes ?? ["read"];
   for (const s of scopes) if (!SCOPES.includes(s)) throw new Error(`Unknown scope '${s}'`);
+  if (input.capture && (input.kind === "process" || !scopes.includes("write"))) throw new Error("Capturing facts needs an agent token with the write scope");
   const token = generateToken();
   return {
     token,
@@ -55,6 +58,7 @@ export function createTokenRecord(
       scopes: [...new Set(scopes)],
       bundles: input.bundles ?? "*",
       pathPrefixes: input.pathPrefixes ?? [],
+      ...(input.capture ? { capture: true } : {}),
       hash: hashToken(token),
       createdAt: now.toISOString(),
     },
@@ -68,6 +72,8 @@ export function toPrincipal(record: TokenRecord): Principal {
     scopes: new Set(record.scopes),
     bundles: record.bundles,
     pathPrefixes: record.pathPrefixes,
+    // The stored flag is not trusted on its own: a hand-edited data.json must not give a process or a read-only token capture.
+    ...(record.capture === true && record.kind === "agent" && record.scopes.includes("write") ? { capture: true } : {}),
   };
 }
 

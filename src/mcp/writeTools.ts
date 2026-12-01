@@ -7,6 +7,7 @@ import type { WriteRequest } from "../core/write";
 import type { Principal } from "../service/types";
 import type { WriteService, Writer } from "../service/writeService";
 import { runAsync } from "./results";
+import { CAPTURE_PROMPT } from "./texts";
 
 const bundleArg = z.string().optional().describe("Bundle name from okf_bundles. Optional when the token can see exactly one bundle.");
 const conceptIdArg = z.string().describe("Concept id: the bundle-relative path without .md, e.g. 'concepts/remote-sensing'.");
@@ -39,6 +40,8 @@ function sanitizeVersion(v: string | undefined): string {
 
 export interface WriteToolOptions {
   onError?: (error: unknown) => void;
+  /** Also offer the okf_capture prompt (ADR 0010). */
+  capture?: boolean;
 }
 
 export function registerWriteTools(server: McpServer, writes: WriteService, principal: Principal, options: WriteToolOptions = {}): void {
@@ -127,7 +130,7 @@ export function registerWriteTools(server: McpServer, writes: WriteService, prin
     {
       title: "Store original material",
       description:
-        "Store original material, already converted to markdown, as a write-once raw source in its own language (e.g. a Thai report). title, description and tags must be English; put the original title in original_title. Identical content is not stored twice (the existing id is returned). Then write English concepts that cite it: sources [{ id, resource: '/<returned path>' }], a footnote [^id] on every paragraph, list item and table taken from it, and a definition that links it, e.g. [^id]: [Original title](/<returned path>).",
+        "Store original material, already converted to markdown, as a write-once raw source in its own language (e.g. a Thai report). title, description and tags must be English; put the original title in original_title. Identical content is not stored twice (the existing id is returned). Then write English concepts that cite it: sources [{ id, resource: '/<returned path>' }] (the path ends in .md), a footnote [^id] on every paragraph, list item and table taken from it, and a definition that links it, e.g. [^id]: [Original title](/<returned path>).",
       inputSchema: z.object({
         slug: z.string().describe("English file name, e.g. 'acme-annual-report-2025'."),
         title: z.string(),
@@ -246,6 +249,13 @@ export function registerWriteTools(server: McpServer, writes: WriteService, prin
   }
 
   registerPrompts(server);
+  if (options.capture) {
+    server.registerPrompt(
+      "okf_capture",
+      { title: "Capture facts", description: "Review this conversation and save the facts worth keeping as cited drafts.", argsSchema: z.object({ focus: z.string().optional() }) },
+      ({ focus }) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text: CAPTURE_PROMPT(focus) } }] }),
+    );
+  }
 }
 
 const AUTHOR_PROMPT = (topic: string) => `Write or improve an OKF concept about: ${topic}

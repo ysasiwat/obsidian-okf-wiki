@@ -15,13 +15,18 @@ import type { WriteRequest } from "./core/write";
 import { VaultBundleSource, type VaultPort } from "./obsidian/vaultBundleSource";
 import { VaultFilePort } from "./obsidian/vaultFilePort";
 import { OkfHttpServer } from "./server/httpServer";
-import { TokenStore } from "./server/tokens";
+import { TokenStore, type TokenRecord } from "./server/tokens";
 import { autoApproveRule } from "./service/autoApprove";
 import { KnowledgeService } from "./service/knowledgeService";
 import { WriteService } from "./service/writeService";
 import { ExtensionHost, type OkfWikiApi } from "./api";
 import { LOCK_REFRESH_MS, removeLock, waitForRelease, writeLock } from "./node/handoff";
 import { BackgroundServer, type BackgroundState } from "./obsidian/backgroundServer";
+import { countRecentWrites } from "./agents/activity";
+import { ADAPTERS, type InstallContext } from "./agents/install";
+import { embeddedHook, refreshHookScript, writeHookConfig } from "./agents/hookScript";
+import { DEFAULT_CONFIG as HOOK_DEFAULTS } from "./hook/nudge";
+import { agentEnv, nodeProblem } from "./obsidian/agentEnv";
 
 const LOG_PREFIX = "[okf-wiki]";
 
@@ -51,6 +56,8 @@ export default class OkfWikiPlugin extends Plugin {
   private unloaded = false;
   /** Absolute state folder and vault folder, for the hand-over with okf serve (ADR 0009). */
   stateAbs: string | null = null;
+  /** The state folder inside the vault, for the vault adapter. */
+  private stateDirRel: string | null = null;
   vaultBase: string | null = null;
   private readonly lockId = Math.random().toString(36).slice(2);
   /** Writes paused for this session because okf serve did not release the vault in time. */
@@ -72,6 +79,7 @@ export default class OkfWikiPlugin extends Plugin {
       pause: nextTick,
     });
     const stateDir = `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/state`;
+    this.stateDirRel = stateDir;
     const adapter = this.app.vault.adapter as unknown as StateAdapter;
     // Claim the vault before anything else, so a running okf serve starts to release it.
     if (this.app.vault.adapter instanceof FileSystemAdapter) {
@@ -200,6 +208,13 @@ export default class OkfWikiPlugin extends Plugin {
           if (v) new Notice(`OKF Wiki: background server updated to ${v}.`);
         })
         .catch((e) => console.warn(LOG_PREFIX, "could not update the background server", e));
+      // After a plugin update, give an installed okf-hook program the matching version (ADR 0010).
+      try {
+        const hook = embeddedHook();
+        if (hook && refreshHookScript(agentEnv(), hook)) console.debug(LOG_PREFIX, "okf-hook updated");
+      } catch (e) {
+        console.warn(LOG_PREFIX, "could not update okf-hook", e);
+      }
       await this.applyServerState("startup");
       this.discovered = (await this.source.discover()).filter((d) => !this.settings.dismissedBundles.includes(d));
       if (this.discovered.length > 0) {
@@ -226,6 +241,63 @@ export default class OkfWikiPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  /** Keep a new token, and start the server if it was only waiting for a first one. */
+  async addToken(record: TokenRecord): Promise<void> {
+    this.settings.tokens.push(record);
+    await this.saveSettings();
+    if (!this.server) await this.applyServerState();
+  }
+
+  /** Revoke a token: agents using it lose access at once. */
+  async revokeToken(id: string): Promise<void> {
+    const token = this.settings.tokens.find((t) => t.id === id);
+    if (!token) return;
+    this.settings.tokens = this.settings.tokens.filter((t) => t.id !== id);
+    this.settings.autoApprove.tokens = this.settings.autoApprove.tokens.filter((n) => n !== token.name);
+    this.server?.dropSessionsFor(id);
+    await this.saveSettings();
+    if (this.settings.tokens.length === 0) await this.applyServerState();
+  }
+
+  /** What the agent installers need from the plugin (ADR 0010). */
+  agentContext(): InstallContext {
+    const env = agentEnv();
+    return {
+      env,
+      url: endpointUrl(this.settings.port),
+      tokens: () => this.settings.tokens,
+      addToken: (record) => this.addToken(record),
+      removeToken: (id) => this.revokeToken(id),
+      hookSource: embeddedHook(),
+      nodeProblem: () => nodeProblem(env, this.background),
+    };
+  }
+
+  /** Write okf-hook's settings where it reads them, when an agent has the hook installed. */
+  syncHookConfig(): void {
+    const ctx = this.agentContext();
+    if (!Object.values(ADAPTERS).some((a) => a.hooksStatus(ctx.env, ctx.hookSource).kind !== "missing")) return;
+    writeHookConfig(ctx.env, {
+      timeMinutes: this.settings.hookNudgeMinutes,
+      minSessionMinutes: HOOK_DEFAULTS.minSessionMinutes,
+      phraseMinutes: this.settings.hookPhraseMinutes,
+      phrases: this.settings.hookPhrases,
+    });
+  }
+
+  /** Writes by one token in the last 7 days, from the audit log. */
+  async recentAgentWrites(tokenName: string): Promise<number> {
+    if (!this.stateDirRel) return 0;
+    const adapter = this.app.vault.adapter as unknown as StateAdapter;
+    const since = Date.now() - 7 * 24 * 3600_000;
+    let total = 0;
+    for (const file of ["audit.jsonl", "audit.1.jsonl"]) {
+      const path = `${this.stateDirRel}/${file}`;
+      if (await adapter.exists(path)) total += countRecentWrites(await adapter.read(path), tokenName, since);
+    }
+    return total;
   }
 
   /** The bundle and concept id of a vault path in an enabled bundle. */

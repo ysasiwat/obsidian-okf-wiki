@@ -71,6 +71,15 @@ describe("MCP surface", () => {
   });
 });
 
+describe("capture without write tools", () => {
+  it("is not offered by a server that has no write service, whatever the token says", async () => {
+    const c = await connect(principal({ scopes: new Set(["read", "write"]), capture: true }));
+    expect(c.getInstructions()).not.toMatch(/Capturing facts/);
+    expect((await c.listResources()).resources.map((r) => r.uri)).not.toContain("okf://capture");
+    await c.close();
+  });
+});
+
 describe("scopes", () => {
   it("offers no tools to a token without the read scope", async () => {
     const c = await connect(principal({ scopes: new Set() }));

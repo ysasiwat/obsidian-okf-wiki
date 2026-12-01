@@ -1,6 +1,6 @@
 # Install OKF Wiki
 
-This page installs the OKF Wiki plugin 0.7.0 in Obsidian and, if you want it, the `okf` command line
+This page installs the OKF Wiki plugin 0.9.0 in Obsidian and, if you want it, the `okf` command line
 tool. The plugin takes about two minutes; the `okf` tool about five.
 
 ## Requirements

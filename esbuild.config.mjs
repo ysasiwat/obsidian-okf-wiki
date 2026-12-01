@@ -51,7 +51,21 @@ const daemon = await esbuild.build({
   banner: { js: "#!/usr/bin/env node" },
   logLevel: "warning",
 });
-options.define = { __OKF_DAEMON_SOURCE__: JSON.stringify(daemon.outputFiles[0].text) };
+// okf-hook, embedded so the settings can install it into an agent's hooks (ADR 0010). No shim alias: it imports no SDK.
+const hook = await esbuild.build({
+  entryPoints: ["src/cli/okf-hook.ts"],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  minify: true,
+  write: false,
+  logLevel: "warning",
+});
+options.define = {
+  __OKF_DAEMON_SOURCE__: JSON.stringify(daemon.outputFiles[0].text),
+  __OKF_HOOK_SOURCE__: JSON.stringify(hook.outputFiles[0].text),
+};
 
 if (prod) {
   await esbuild.build(options);

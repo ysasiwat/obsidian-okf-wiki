@@ -5,7 +5,7 @@
 OKF Wiki serves folders of your Obsidian vault to AI agents over the Model Context Protocol (MCP), so
 agents can read, search and draft notes while you decide what counts as reviewed.
 
-This manual covers OKF Wiki 0.7.0 and its `okf` command line tool. It is for people who keep
+This manual covers OKF Wiki 0.9.0 and its `okf` command line tool. It is for people who keep
 knowledge in Obsidian and want agents such as Claude Code to use it, and for people who check
 Open Knowledge Format (OKF) bundles in CI. You need Obsidian desktop and, to connect an agent, an MCP
 client. The `okf` tool also needs Node.js.
@@ -33,6 +33,7 @@ End-to-end walkthroughs with sample data and the exact output you should see.
 One task per page, in numbered steps.
 
 - [Connect an agent](how-to/connect-an-agent.md)
+- [Install OKF into Claude Code or Codex](how-to/install-into-an-agent.md)
 - [Limit what a token can do](how-to/limit-what-a-token-can-do.md)
 - [Review and approve agent drafts](how-to/review-and-approve-agent-drafts.md)
 - [Turn on auto approve](how-to/turn-on-auto-approve.md)

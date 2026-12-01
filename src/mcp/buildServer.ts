@@ -8,7 +8,7 @@ import { KnowledgeService, MAX_LIMIT, MAX_READ_CHARS, TEXT_FILE_EXTENSIONS } fro
 import type { Principal } from "../service/types";
 import type { WriteService } from "../service/writeService";
 import { run as runTool, runAsync } from "./results";
-import { OKF_SPEC_SUMMARY, SERVER_INSTRUCTIONS } from "./texts";
+import { CAPTURE_GUIDE, CAPTURE_INSTRUCTIONS, OKF_SPEC_SUMMARY, SERVER_INSTRUCTIONS } from "./texts";
 import { registerWriteTools } from "./writeTools";
 
 export { MAX_RESULT_CHARS } from "./results";
@@ -62,12 +62,10 @@ export interface BuildOptions {
 }
 
 export function buildMcpServer(service: KnowledgeService, principal: Principal, options: BuildOptions): McpServer {
-  const server = new McpServer(
-    { name: SERVER_NAME, version: options.version },
-    { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions: options.instructionsNote ? `${SERVER_INSTRUCTIONS}
-
-${options.instructionsNote}` : SERVER_INSTRUCTIONS },
-  );
+  // Capture needs write tools this caller really has: a read-only headless server never offers it (ADR 0010).
+  const capture = principal.capture === true && !!options.writes && principal.scopes.has("write");
+  const instructions = [SERVER_INSTRUCTIONS, capture ? CAPTURE_INSTRUCTIONS : "", options.instructionsNote ?? ""].filter(Boolean).join("\n\n");
+  const server = new McpServer({ name: SERVER_NAME, version: options.version }, { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions });
 
   const run = (fn: () => object): CallToolResult => runTool(fn, options.onError);
 
@@ -225,7 +223,12 @@ ${options.instructionsNote}` : SERVER_INSTRUCTIONS },
     registerResources(server, service, principal);
   }
 
-  if (options.writes) registerWriteTools(server, options.writes, principal, { ...(options.onError ? { onError: options.onError } : {}) });
+  if (options.writes) registerWriteTools(server, options.writes, principal, { ...(options.onError ? { onError: options.onError } : {}), capture });
+  if (capture) {
+    server.registerResource("okf-capture", "okf://capture", { title: "Capturing facts", mimeType: "text/markdown" }, async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: CAPTURE_GUIDE }],
+    }));
+  }
   return server;
 }
 

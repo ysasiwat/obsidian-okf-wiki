@@ -1,6 +1,7 @@
 // Plugin settings (data.json). Device-level only: which bundles this vault exposes, the
 // server port, token hashes. Bundle policy lives in each bundle's .okf.yaml.
 
+import { DEFAULT_CONFIG as HOOK_DEFAULTS } from "../hook/nudge";
 import { DEFAULT_PORT } from "../server/httpServer";
 import type { TokenRecord } from "../server/tokens";
 import type { AutoApproveSettings } from "../service/autoApprove";
@@ -30,6 +31,12 @@ export interface PluginSettings {
   headlessEnabled: boolean;
   /** Let `okf serve` offer write tools while Obsidian is closed (ADR 0009). */
   headlessWrites: boolean;
+  /** Minutes between reminders to save facts in an agent session; 0 turns them off (ADR 0010). */
+  hookNudgeMinutes: number;
+  /** Minutes between reminders triggered by a phrase in the prompt; 0 turns them off. */
+  hookPhraseMinutes: number;
+  /** Phrases in a prompt that suggest a correction or "remember this". */
+  hookPhrases: string[];
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -47,6 +54,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   autoApprove: { enabled: false, tokens: [], bundles: [] },
   headlessEnabled: true,
   headlessWrites: false,
+  hookNudgeMinutes: HOOK_DEFAULTS.timeMinutes,
+  hookPhraseMinutes: HOOK_DEFAULTS.phraseMinutes,
+  hookPhrases: [...HOOK_DEFAULTS.phrases],
 };
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -64,6 +74,7 @@ function sanitizeToken(v: unknown): TokenRecord | null {
     scopes,
     bundles: t["bundles"] === "*" ? "*" : stringArray(t["bundles"]),
     pathPrefixes: stringArray(t["pathPrefixes"]),
+    ...(t["capture"] === true ? { capture: true } : {}),
     hash: t["hash"],
     createdAt: isString(t["createdAt"]) ? t["createdAt"] : new Date(0).toISOString(),
     ...(isString(t["lastUsedAt"]) ? { lastUsedAt: t["lastUsedAt"] } : {}),
@@ -91,6 +102,9 @@ export function sanitizeSettings(raw: unknown): PluginSettings {
     autoApprove: sanitizeAutoApprove(o["autoApprove"]),
     headlessEnabled: o["headlessEnabled"] !== false,
     headlessWrites: o["headlessWrites"] === true,
+    hookNudgeMinutes: minutes(o["hookNudgeMinutes"], DEFAULT_SETTINGS.hookNudgeMinutes),
+    hookPhraseMinutes: minutes(o["hookPhraseMinutes"], DEFAULT_SETTINGS.hookPhraseMinutes),
+    hookPhrases: Array.isArray(o["hookPhrases"]) ? stringArray(o["hookPhrases"]).map((p) => p.trim()).filter((p) => p.length > 0 && p.length <= 60).slice(0, 100) : [...DEFAULT_SETTINGS.hookPhrases],
   };
 }
 
@@ -101,6 +115,11 @@ function sanitizeAutoApprove(v: unknown): AutoApproveSettings {
 
 /** Grammar for the owner's id in human:<id> actors. */
 export const USER_ID = /^[A-Za-z0-9][A-Za-z0-9._@+-]{0,63}$/;
+
+/** Whole minutes from 0 (off) to a day. */
+function minutes(v: unknown, fallback: number): number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1440 ? v : fallback;
+}
 
 function positiveInt(v: unknown, fallback: number, max: number): number {
   const n = Number(v);

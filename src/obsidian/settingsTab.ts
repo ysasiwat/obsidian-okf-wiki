@@ -2,13 +2,16 @@
 // createEl, never innerHTML.
 
 import { App, Modal, Notice, PluginSettingTab, Setting, TFolder, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
+import { describeAgent } from "../agents/describe";
+import { ADAPTERS, agentStatus, installAgent, uninstallAgent } from "../agents/install";
+import type { AgentId } from "../agents/common";
 import { createTokenRecord, tokenNameErrors } from "../server/tokens";
 import type OkfWikiPlugin from "../main";
 import type { Scope } from "../service/types";
 import { readDaemon } from "../node/handoff";
 import type { BackgroundAction } from "./backgroundServer";
 import { RevertModal } from "./revertModal";
-import { clientSnippets, endpointUrl, USER_ID } from "./settings";
+import { clientSnippets, DEFAULT_SETTINGS, endpointUrl, USER_ID } from "./settings";
 import { bundlePathErrors } from "./vaultBundleSource";
 
 const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -21,8 +24,8 @@ const EXTRA_SCOPES: { scope: Scope; name: string; desc: string }[] = [
   { scope: "computations:write", name: "Edit computations", desc: "Author or change sanctioned Attested Computations." },
 ];
 
-function blankToken(): { name: string; bundles: string; pathPrefixes: string; scopes: Set<Scope>; process: boolean } {
-  return { name: "", bundles: "", pathPrefixes: "", scopes: new Set<Scope>(), process: false };
+function blankToken(): { name: string; bundles: string; pathPrefixes: string; scopes: Set<Scope>; process: boolean; capture: boolean } {
+  return { name: "", bundles: "", pathPrefixes: "", scopes: new Set<Scope>(), process: false, capture: false };
 }
 
 /**
@@ -55,13 +58,17 @@ function commitOnChange(setting: Setting, value: string, commit: (v: string) => 
 export class OkfWikiSettingTab extends PluginSettingTab {
   private newBundlePath = "";
   private newToken = blankToken();
+  /** The agent whose install or uninstall is running, so only its line says so. */
+  private agentBusy: AgentId | null = null;
+  private agentWritesLoaded = false;
+  private readonly agentWrites = new Map<string, number>();
 
   constructor(app: App, private readonly plugin: OkfWikiPlugin) {
     super(app, plugin);
   }
 
   override getSettingDefinitions(): SettingDefinitionItem[] {
-    return [this.serverGroup(), this.backgroundGroup(), this.bundleGroup(), this.tokenGroup(), this.writesGroup(), this.autoApproveGroup(), this.advancedGroup()];
+    return [this.serverGroup(), this.backgroundGroup(), this.bundleGroup(), this.tokenGroup(), this.agentsGroup(), this.writesGroup(), this.autoApproveGroup(), this.advancedGroup()];
   }
 
   private async save(applyServer = false): Promise<void> {
@@ -182,14 +189,12 @@ export class OkfWikiSettingTab extends PluginSettingTab {
       const where = t.bundles === "*" ? "all bundles" : t.bundles.join(", ") || "no bundles";
       const paths = t.pathPrefixes.length ? `; paths: ${t.pathPrefixes.join(", ")}` : "";
       const used = t.lastUsedAt ? `last used ${new Date(t.lastUsedAt).toLocaleString()}` : "never used";
-      items.push(row(t.name, `${t.scopes.join(", ")} · ${where}${paths} · created ${new Date(t.createdAt).toLocaleDateString()} · ${used}`, (setting) =>
+      items.push(row(t.name, `${t.scopes.join(", ")}${t.capture ? " · captures facts" : ""} · ${where}${paths} · created ${new Date(t.createdAt).toLocaleDateString()} · ${used}`, (setting) =>
         setting.addButton((btn) =>
           btn.setButtonText("Revoke").setDestructive().onClick(() => {
             new ConfirmModal(this.app, `Revoke token '${t.name}'? Agents using it lose access immediately.`, async () => {
-              s.tokens = s.tokens.filter((x) => x.id !== t.id);
-              s.autoApprove.tokens = s.autoApprove.tokens.filter((n) => n !== t.name);
-              this.plugin.server?.dropSessionsFor(t.id);
-              await this.save(s.tokens.length === 0);
+              await this.plugin.revokeToken(t.id);
+              this.update();
             }).open();
           }),
         ),
@@ -220,10 +225,168 @@ export class OkfWikiSettingTab extends PluginSettingTab {
       }
       new Setting(el).setName("Automated process").setDesc("Writes are stamped process:<name> instead of <name>/<version>.").addToggle((t) => t.onChange((v) => (this.newToken.process = v)));
       new Setting(el)
+        .setName("Capture facts")
+        .setDesc("Tell this agent to save durable facts as cited drafts on its own while you work. Needs the write scope and cannot be an automated process. Drafts wait in your review queue.")
+        .addToggle((t) => t.onChange((v) => (this.newToken.capture = v)));
+      new Setting(el)
         .addButton((b) => b.setButtonText("Cancel").onClick(close))
         .addButton((b) =>
           b.setButtonText("Create token").setCta().onClick(async () => {
             if (await this.createToken()) close();
+          }),
+        );
+    }).open();
+  }
+
+  /** Claude Code and Codex: put the connection and the hooks in, and take them out again (ADR 0010). */
+  private agentsGroup(): SettingDefinitionItem {
+    const p = this.plugin;
+    const s = p.settings;
+    const ctx = p.agentContext();
+    if (!this.agentWritesLoaded) void this.loadAgentWrites();
+    const items: SettingDefinition[] = [
+      row("About agents", "Puts the OKF connection and a reminder hook into Claude Code or Codex for you, and takes them out again. Install makes a token for the agent, limited to the bundles you choose, and tells the agent to save durable facts as cited drafts. Only the files listed in the dialog are changed."),
+    ];
+    for (const a of Object.values(ADAPTERS)) {
+      const view = describeAgent(agentStatus(ctx, a.id), a.id === "codex" ? "waiting for you to trust it: type /hooks in Codex" : undefined);
+      const n = this.agentWrites.get(a.tokenName);
+      const writes = n === undefined ? "" : ` ${n} write${n === 1 ? "" : "s"} by its token in the last 7 days.`;
+      items.push(row(a.label, this.agentBusy === a.id ? "Working…" : `${view.text}${writes}`, (setting) => {
+        if (this.agentBusy !== null) return;
+        const label = view.installLabel;
+        if (label) setting.addButton((b) => b.setButtonText(label).setCta().onClick(() => this.openInstallAgent(a.id)));
+        if (view.canUninstall) {
+          setting.addButton((b) =>
+            b.setButtonText("Uninstall").setDestructive().onClick(() =>
+              new ConfirmModal(
+                this.app,
+                `Uninstall OKF from ${a.label}? This removes the connection and the hooks the plugin installed and revokes the token '${a.tokenName}'. Anything you added yourself is left alone.`,
+                () => this.runAgent(a.id, () => uninstallAgent(p.agentContext(), a.id, { mcp: true, hooks: true })),
+                "Uninstall",
+              ).open(),
+            ),
+          );
+        }
+      }));
+    }
+    const minutesRow = (name: string, desc: string, get: () => number, set: (n: number) => void) =>
+      row(name, desc, (setting) =>
+        commitOnChange(setting, String(get()), async (v) => {
+          const n = Number(v);
+          if (!Number.isInteger(n) || n < 0 || n > 1440) {
+            new Notice(`${name}: a whole number of minutes from 0 to 1440.`);
+            return false;
+          }
+          set(n);
+          await this.save();
+          p.syncHookConfig();
+          return true;
+        }),
+      );
+    items.push(
+      minutesRow("Reminder interval (minutes)", "How often the hook reminds an agent to save facts, after a session is 5 minutes old. 0 turns these reminders off.", () => s.hookNudgeMinutes, (n) => (s.hookNudgeMinutes = n)),
+      minutesRow("Phrase reminder interval (minutes)", "How often a phrase in your prompt may trigger a reminder. 0 turns these reminders off.", () => s.hookPhraseMinutes, (n) => (s.hookPhraseMinutes = n)),
+      row("Reminder phrases", "Comma-separated. A prompt with one of them gets a reminder after the agent answers. Leave empty for the default list, in English and Thai.", (setting) =>
+        commitOnChange(setting, s.hookPhrases.join(", "), async (v) => {
+          const phrases = list(v);
+          s.hookPhrases = phrases.length > 0 ? phrases : [...DEFAULT_SETTINGS.hookPhrases];
+          await this.save();
+          p.syncHookConfig();
+          return true;
+        }),
+      ),
+    );
+    return { type: "group", heading: "Agents", items };
+  }
+
+  private async loadAgentWrites(): Promise<void> {
+    this.agentWritesLoaded = true;
+    for (const a of Object.values(ADAPTERS)) this.agentWrites.set(a.tokenName, await this.plugin.recentAgentWrites(a.tokenName).catch(() => 0));
+    this.update();
+  }
+
+  /** Run an install or uninstall with the buttons off, and say what happened. */
+  private async runAgent(id: AgentId, work: () => Promise<string[]>, after = ""): Promise<void> {
+    this.agentBusy = id;
+    this.update();
+    try {
+      new Notice(`OKF Wiki: ${[...(await work()), after].filter(Boolean).join(" ")}`, 12_000);
+    } catch (e) {
+      console.error("[okf-wiki]", "agent install or uninstall failed", e);
+      new Notice(`OKF Wiki: ${(e as Error).message}`, 12_000);
+    } finally {
+      this.agentBusy = null;
+      try {
+        this.plugin.syncHookConfig();
+      } catch (e) {
+        console.warn("[okf-wiki]", "could not write the hook settings", e);
+      }
+      await this.loadAgentWrites();
+    }
+  }
+
+  private openInstallAgent(id: AgentId): void {
+    const a = ADAPTERS[id];
+    const ctx = this.plugin.agentContext();
+    const st = agentStatus(ctx, id);
+    const enabled = this.plugin.settings.bundles.filter((b) => b.enabled).map((b) => b.path);
+    const needMcp = st.mcp.kind === "missing" || st.mcp.kind === "outdated" || st.mcp.kind === "foreign";
+    const needHooks = st.hooks.kind === "missing" || st.hooks.kind === "outdated";
+    // One bundle is ticked for you; with several, the choice is yours.
+    const want = { mcp: needMcp, hooks: needHooks, replace: false, bundles: new Set<string>(enabled.length === 1 ? enabled : []) };
+    new FormModal(this.app, `Install OKF into ${a.label}`, (el, close) => {
+      const files = el.createEl("pre", { cls: "okf-wiki-snippet" });
+      const showFiles = () => {
+        const home = ctx.env.home;
+        const names = a.files(ctx.env, want).map((f) => (f.startsWith(home) ? `~${f.slice(home.length)}` : f));
+        files.setText(names.length > 0 ? names.join("\n") : "Nothing is selected.");
+      };
+      el.createEl("p", { text: "Files that will change. A copy of each existing file is kept next to it as <name>.okf-wiki.bak-<time>." });
+      el.appendChild(files);
+      if (needMcp) {
+        new Setting(el).setName("Connection").setDesc(`Creates a token named '${a.tokenName}' (read and write, capture facts on) and writes it into ${a.label}'s configuration.`).addToggle((t) =>
+          t.setValue(want.mcp).onChange((v) => {
+            want.mcp = v;
+            showFiles();
+          }),
+        );
+      }
+      if (st.mcp.kind === "foreign") {
+        new Setting(el).setName("Replace your own connection").setDesc("A connection that you added yourself is there. Replacing it keeps a copy of the file first.").addToggle((t) => t.onChange((v) => (want.replace = v)));
+      }
+      if (needHooks) {
+        new Setting(el).setName("Hooks").setDesc(`Reminds ${a.label} to save facts. Runs a small program before each prompt (needs Node.js 22); it reads nothing from your vault.`).addToggle((t) =>
+          t.setValue(want.hooks).onChange((v) => {
+            want.hooks = v;
+            showFiles();
+          }),
+        );
+      }
+      if (needMcp) {
+        el.createEl("p", { text: enabled.length > 0 ? "Bundles the agent may use (choose at least one):" : "No bundle is enabled yet. Add a folder under Bundles first." });
+        for (const b of enabled) {
+          new Setting(el).setName(b).addToggle((t) =>
+            t.setValue(want.bundles.has(b)).onChange((v) => {
+              if (v) want.bundles.add(b);
+              else want.bundles.delete(b);
+            }),
+          );
+        }
+      }
+      showFiles();
+      new Setting(el)
+        .addButton((b) => b.setButtonText("Cancel").onClick(close))
+        .addButton((b) =>
+          b.setButtonText("Install").setCta().onClick(() => {
+            if (!want.mcp && !want.hooks) return void new Notice("Choose something to install.");
+            if (want.mcp && want.bundles.size === 0) return void new Notice("Choose at least one bundle for the agent to use.");
+            if (want.mcp && st.mcp.kind === "foreign" && !want.replace) return void new Notice("Turn on the replace switch, or turn off the connection.");
+            close();
+            void this.runAgent(
+              id,
+              () => installAgent(this.plugin.agentContext(), id, { mcp: want.mcp, hooks: want.hooks, bundles: [...want.bundles], replaceForeign: want.replace }),
+              id === "codex" && want.hooks ? "Open Codex and type /hooks to trust the new hook." : "",
+            );
           }),
         );
     }).open();
@@ -434,12 +597,14 @@ export class OkfWikiSettingTab extends PluginSettingTab {
     const bundles = list(this.newToken.bundles);
     const unknown = bundles.filter((b) => !s.bundles.some((x) => x.path === b));
     if (unknown.length > 0) return fail(`Not a bundle: ${unknown.join(", ")}`);
+    if (this.newToken.capture && (this.newToken.process || !this.newToken.scopes.has("write"))) return fail("Capture facts needs Scope: Write and cannot be an automated process.");
     const { token, record } = createTokenRecord({
       name,
       kind: this.newToken.process ? "process" : "agent",
       scopes: ["read", ...this.newToken.scopes],
       bundles: bundles.length ? bundles : "*",
       pathPrefixes: list(this.newToken.pathPrefixes).map((p) => p.replace(/^\/+|\/+$/g, "")),
+      capture: this.newToken.capture,
     });
     s.tokens.push(record);
     this.newToken = blankToken();

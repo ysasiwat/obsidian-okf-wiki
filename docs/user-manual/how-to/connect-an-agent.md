@@ -49,6 +49,7 @@ If you lose the token, revoke it under **Access tokens** and create another; onl
 
 ## See also
 
+- [Install OKF into Claude Code or Codex](install-into-an-agent.md): let the plugin do these steps for you.
 - [MCP tools](../reference/mcp-tools.md): what the agent can call.
 - [Trust and provenance](../concepts/trust-and-provenance.md): what happens to what the agent writes.
 - [Troubleshooting](../troubleshooting.md): `invalid token`, port in use.

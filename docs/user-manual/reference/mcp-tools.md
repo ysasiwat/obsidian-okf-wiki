@@ -1,6 +1,6 @@
 # MCP tools
 
-Applies to OKF Wiki 0.7.0. These are the tools, resources and prompts an agent gets from the server
+Applies to OKF Wiki 0.9.0. These are the tools, resources and prompts an agent gets from the server
 at `http://127.0.0.1:27150/mcp/` (the port is a setting). An agent sees only the tools its token's
 scopes allow, and only the bundles and paths the token is limited to. Each tool also describes its
 arguments to the agent; this page is the overview.
@@ -52,6 +52,7 @@ computations** lets write tools author or change Attested Computations.
 | `okf://status` | Server status as JSON. |
 | `okf://bundles/{bundle}/index` | A bundle's root index. |
 | `okf://bundles/{bundle}/concepts/{concept_id}` | A concept's source text. |
+| `okf://capture` | How to save facts on your own: what to save, what not, and how to cite. Only for a token with **Capture facts**. |
 
 ## Prompts
 
@@ -59,6 +60,7 @@ computations** lets write tools author or change Attested Computations.
 | ------ | -------- | --------- |
 | `okf_author_concept` | `topic` | Guide the agent in writing or improving one concept. |
 | `okf_distill_raw` | `raw_concept_id` | Turn a raw source into cited English concepts. |
+| `okf_capture` | `focus` (optional) | Review the conversation and save the facts worth keeping as cited drafts. Only for a token with **Capture facts**. |
 
 ## Errors
 

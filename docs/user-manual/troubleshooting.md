@@ -86,6 +86,41 @@ commands the token dialog shows.
 
 **Fix:** Create a token with **Scope: Write**. Scopes cannot be added to an existing token.
 
+## `Claude Code (claude.exe) was not found on PATH or in ~/.local/bin`
+
+**Cause:** Install into Claude Code runs the `claude` program. It was not found where the plugin looks, or only
+a `claude.cmd` file from an npm install exists, which the plugin does not run.
+
+**Fix:** Install Claude Code with its own installer, or put its folder on `PATH` and restart Obsidian. Or use
+the commands in [Connect an agent](how-to/connect-an-agent.md).
+
+## `Node.js 22 or later is needed to run the hook`
+
+**Cause:** Installing the hooks needs Node.js 22 or later, and the plugin could not find one.
+
+**Fix:** Install Node.js 22 or later and restart Obsidian. Or install only the connection: turn off **Hooks**
+in the Install dialog.
+
+## `<file> changed while the plugin was working on it, so nothing was written`
+
+**Cause:** Another program changed the agent's configuration file between the moment the plugin read it and
+the moment it would write it.
+
+**Fix:** Select **Install…**, **Update…** or **Uninstall** again. Nothing was changed.
+
+## The Codex line says the hook is waiting for you to trust it
+
+**Cause:** Codex skips a new hook until you trust it. The plugin never does that for you.
+
+**Fix:** Open Codex and type `/hooks`, then trust the OKF hook.
+
+## `A token named 'codex' already exists. Revoke it under Access tokens first.`
+
+**Cause:** Install makes a token named `claude-code` or `codex`, and a token with that name is already there
+that the plugin did not make for this agent's connection.
+
+**Fix:** Revoke the old token under **Access tokens**, or keep it and connect that agent by hand.
+
 ## `OKF Wiki: set your ID in the plugin settings first.`
 
 **Cause:** Approving or rejecting needs your ID.

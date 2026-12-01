@@ -1,6 +1,6 @@
 # Configuration reference
 
-Applies to OKF Wiki 0.7.0.
+Applies to OKF Wiki 0.9.0.
 
 ## Where settings come from
 
@@ -68,8 +68,22 @@ button. Only a SHA-256 hash of each token is stored.
 | Scope: Replace raw sources | off | Overwrite write-once raw sources. |
 | Scope: Edit computations | off | Author or change Attested Computations. |
 | Automated process | off | Stamp writes `process:<name>` instead of `<name>/<version>`. |
+| Capture facts | off | Tell the agent to save durable facts as cited drafts on its own while you work. Needs **Scope: Write** and cannot be an automated process. Drafts wait in your review queue. |
 
 Every token can read. Tokens start with `okf_`.
+
+### Agents
+
+One line per agent (Claude Code, Codex) with **Install…** or **Update…** and **Uninstall**; see
+[Install OKF into Claude Code or Codex](../how-to/install-into-an-agent.md). The line shows what is
+installed and how many writes the agent's token made in the last 7 days. These settings are written to
+`~/.okf-wiki/hook-config.json` while a hook is installed:
+
+| Setting | Default | Description |
+| ------- | ------- | ----------- |
+| Reminder interval (minutes) | 15 | How often the hook reminds an agent to save facts, once a session is 5 minutes old. 0 turns these reminders off. |
+| Phrase reminder interval (minutes) | 5 | How often a phrase in your prompt may trigger a reminder. 0 turns these reminders off. |
+| Reminder phrases | a list in English and Thai | Comma-separated. A prompt with one of them gets a reminder after the agent answers. Empty means the default list. |
 
 ### Advanced
 

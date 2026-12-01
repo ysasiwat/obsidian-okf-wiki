@@ -15,6 +15,8 @@ export interface Principal {
   bundles: readonly string[] | "*";
   /** Path prefixes inside each bundle; empty means the whole bundle. */
   pathPrefixes: readonly string[];
+  /** The agent may save facts on its own: it gets the capture instructions, okf://capture and okf_capture (ADR 0010). */
+  capture?: boolean;
 }
 
 export interface BundleHandle {

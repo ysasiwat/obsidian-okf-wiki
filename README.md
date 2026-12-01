@@ -93,7 +93,7 @@ Here's why:
 - You should decide which knowledge counts as reviewed, not the agent
 - Your notes stay plain Markdown that you can read and edit without the plugin
 
-Desktop only. Status: 0.8.2, early.
+Desktop only. Status: 0.9.0, early.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -149,7 +149,16 @@ Desktop only. Status: 0.8.2, early.
   built into the plugin) to `.okf-wiki` in your user folder and runs it with your installed Node.js
   to add a Task Scheduler task that starts it at logon. That server then answers agents while
   Obsidian is closed, on the same port with the same tokens. **Start**, **Stop** and **Uninstall**
-  run the same program; Uninstall removes the task. The plugin starts no other processes.
+  run the same program; Uninstall removes the task.
+- **Agents (optional, off until you press Install).** When you press **Install…** in Settings → Agents,
+  and only then, the plugin changes the files listed in the dialog, outside your vault: for Claude Code
+  `~/.claude.json` (by running its `claude mcp add` command), `~/.claude/settings.json`, and for Codex
+  `~/.codex/config.toml` and `~/.codex/hooks.json`, and it writes `okf-hook.cjs` to `.okf-wiki` in your
+  user folder. Existing files are copied first as `<name>.okf-wiki.bak-<time>`, and anything the plugin
+  did not write is left as it is. The hook program runs with your installed Node.js, reads nothing from
+  your vault and uses no network. **Uninstall** removes what Install wrote. For this the plugin runs
+  `claude mcp add` and `claude mcp remove`, and `node --version` to check Node.js; it starts no other
+  processes.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -195,6 +204,10 @@ other MCP clients work the same way with the `.mcp.json` snippet.
 
    Avoid `--scope project`: it writes the token into the project's `.mcp.json`, which is often
    committed to git.
+
+   Instead of steps 4 to 6, you can let the plugin do it for Claude Code or Codex: under **Agents**,
+   select **Install…**. It lists the files it will change first, and **Uninstall** takes everything it
+   wrote out again. See [Install OKF into Claude Code or Codex](docs/user-manual/how-to/install-into-an-agent.md).
 7. **Try it.** Ask, for example, "Which OKF bundles can you use, and what is in them?" With
    Write, ask it to write a short note on a topic you know, citing its sources.
 8. **Review the draft.** Run the command **Open review queue** and read the new note. Press
@@ -234,7 +247,8 @@ The agent gets these tools. Reading: `okf_bundles`, `okf_browse`, `okf_read`, `o
 (non-markdown text such as attester code), `okf_search`, `okf_graph`, `okf_history`, `okf_lint`.
 Writing (Write scope): `okf_create`, `okf_update`, `okf_move`, `okf_deprecate`,
 `okf_describe_directory`, `okf_ingest_raw`, `okf_request_review`. Publishing (Publish scope):
-`okf_publish`. Prompts: `okf_author_concept` and `okf_distill_raw`.
+`okf_publish`. Prompts: `okf_author_concept` and `okf_distill_raw`, plus `okf_capture` for a token with
+**Capture facts**.
 
 ### Access tokens and scopes
 
@@ -249,6 +263,9 @@ Give each agent its own token, created with **Create token…** under **Access t
     Publish makes drafts stable without a person's review.
 - **Automated process** stamps the token's writes as `process:<name>` instead of the agent's name
   and version.
+- **Capture facts** (needs Write, not for an automated process) tells the agent to save durable,
+  cited facts as drafts on its own while you work. Existing tokens keep their behaviour until you
+  turn it on for a new token.
 
 The token is shown once, together with the Claude Code commands and the `.mcp.json` snippet. Only a
 hash is kept, so if you lose a token, revoke it under **Access tokens** and create another.
