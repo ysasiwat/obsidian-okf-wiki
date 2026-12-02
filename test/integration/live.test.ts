@@ -1,13 +1,17 @@
-// Checks against the plugin running inside Obsidian. Skipped unless OKF_WIKI_TOKEN is
+// Checks against the plugin running inside Obsidian. Skipped unless OKF_WIKI_LIVE_TOKEN is
 // set. Expects a bundle named by OKF_WIKI_BUNDLE (default "acme_retail") holding the
 // OKF acme_retail sample; OKF_WIKI_PORT defaults to 27150.
 //
-//   OKF_WIKI_TOKEN=okf_... npx vitest run test/integration
+// The token has its own name on purpose: OKF_WIKI_TOKEN is what an agent's configuration
+// reads the real server's token from, so it is set in every agent shell and would switch
+// this suite on against the owner's real vault.
+//
+//   OKF_WIKI_LIVE_TOKEN=okf_... npx vitest run test/integration
 
 import { describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-const token = process.env["OKF_WIKI_TOKEN"];
+const token = process.env["OKF_WIKI_LIVE_TOKEN"];
 const bundle = process.env["OKF_WIKI_BUNDLE"] ?? "acme_retail";
 const base = `http://127.0.0.1:${process.env["OKF_WIKI_PORT"] ?? "27150"}`;
 

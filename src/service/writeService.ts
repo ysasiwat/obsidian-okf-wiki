@@ -23,6 +23,9 @@ import {
 
 export const BEING_EDITED_MS = 10_000;
 
+/** Commits that change only frontmatter bookkeeping, never what the note says (see reject). */
+const METADATA_ONLY_TOOLS = new Set(["okf_request_review", "okf_verify", "okf_publish", "auto_approve"]);
+
 export interface WriteOptions {
   /** Numbers, or getters so settings changes apply without a restart. */
   perMinute?: number | (() => number);
@@ -455,22 +458,40 @@ export class WriteService {
     }
   }
 
+  /** Newest first. shortcut: reads up to 200 snapshots, so call it on a click, not on every render. */
+  private async agentCommits(bundle: string, conceptId: string): Promise<CommitRecord[]> {
+    const path = `${conceptId}.md`;
+    return (await this.snapshots.list(200)).filter((r) => r.bundle === bundle && r.tool !== "revert" && !r.actor.startsWith("human:") && r.files.some((f) => f.path === path));
+  }
+
+  /** Whether Reject has an agent change to undo (snapshots last 7 days), so the UI can say no before asking for a reason. */
+  async canReject(bundle: string, conceptId: string): Promise<boolean> {
+    return (await this.agentCommits(bundle, conceptId)).length > 0;
+  }
+
   /**
    * Reject (Review Queue, by a person): revert the latest change a token made to the concept,
    * recording the person's reason in log.md so agents see it in okf_history.
+   * A commit that only touches metadata (a review request, a verification, a publication, an
+   * auto approval) is undone together with the write it sits on, or the content would stay.
    */
   async reject(actor: string, bundle: string, conceptId: string, reason: string): Promise<{ commit_id: string; files: string[] }> {
     const note = reason.replace(/\s+/g, " ").trim();
     if (!note) throw new ServiceError("invalid-argument", "Give a reason, so the agent knows what to change");
     const path = `${conceptId}.md`;
-    const touches = (r: CommitRecord) => r.bundle === bundle && r.tool !== "revert" && !r.actor.startsWith("human:") && r.files.some((f) => f.path === path);
-    // shortcut: reads up to 200 snapshots, newest first; index them by concept if rejects get slow.
-    const records = (await this.snapshots.list(200)).filter(touches);
-    const [latest, previous] = records;
+    const records = await this.agentCommits(bundle, conceptId);
+    const latest = records[0];
     if (!latest) throw new ServiceError("not-found", `No recent agent change to '${conceptId}' (snapshots are kept for 7 days)`, "Edit or delete the note by hand.");
-    const result = await this.revert(actor, latest.id, `Rejected: ${note}`);
-    // An auto approval is undone together with the write it approved.
-    if (latest.tool === "auto_approve" && previous) return this.revert(actor, previous.id, `Rejected: ${note}`);
+    const chain = [latest];
+    for (const older of records.slice(1)) {
+      const newer = chain[chain.length - 1]!;
+      if (!METADATA_ONLY_TOOLS.has(newer.tool)) break;
+      // A person's edit or another change in between would make the older revert fail halfway.
+      if (older.files.find((f) => f.path === path)?.after !== newer.files.find((f) => f.path === path)?.before) break;
+      chain.push(older);
+    }
+    let result!: { commit_id: string; files: string[] };
+    for (const r of chain) result = await this.revert(actor, r.id, `Rejected: ${note}`);
     return result;
   }
 

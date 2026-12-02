@@ -428,6 +428,7 @@ export class OkfWikiSettingTab extends PluginSettingTab {
             return true;
           }, "your-name"),
         ),
+        num("Renew stale notes (days)", "What Renew in the review queue does to a stale note: you verify it and its stale date moves this many days from today.", () => s.renewDays, (n) => (s.renewDays = n), 3650),
         row("Record your edits", "When you edit a note in a bundle, record you in its generated field once you leave the note or stop typing for a minute. Needs your ID.", (setting) =>
           setting.addToggle((t) =>
             t.setValue(s.stampHumanEdits).onChange(async (v) => {

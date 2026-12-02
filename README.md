@@ -93,7 +93,7 @@ Here's why:
 - You should decide which knowledge counts as reviewed, not the agent
 - Your notes stay plain Markdown that you can read and edit without the plugin
 
-Desktop only. Status: 0.9.0, early.
+Desktop only. Status: 0.10.0, early.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -279,15 +279,17 @@ hash is kept, so if you lose a token, revoke it under **Access tokens** and crea
   agent asked you to review. Open it with the command **Open review queue** or the ribbon icon (a
   checklist, `list-checks`). The status bar shows `OKF review: N` while notes wait for you (click it
   to open the queue). You can tick several notes,
-  or **Select all without errors**, and **Approve selected** in one go.
+  or **Select all without errors**, and **Approve selected** in one go. A stale note has **Renew**
+  instead of Approve: it records your check and moves its stale date on.
 - **Auto approve (optional, off by default).** Under **Auto approve**, list the tokens (and
   optionally bundles) you trust. A note such a token writes that cites its sources in footnotes and
   has no lint warnings or review request is approved at once as `process:auto-approve`: it becomes
   stable and machine-confirmed, not reviewed by a person. Notes you approved yourself always come
   back to you after an agent edits them.
 - **Reject.** **Reject** in the review queue, or **Reject the agent's latest change to this note…**,
-  undoes the agent's latest change to that note (a new draft goes to the trash) and writes your
-  reason to `log.md`, where agents read it.
+  undoes the agent's latest change to that note (a new draft goes to the trash, and a review
+  request or auto approval on top of it goes with it) and writes your reason to `log.md`, where
+  agents read it.
 
 ### Trust and provenance
 

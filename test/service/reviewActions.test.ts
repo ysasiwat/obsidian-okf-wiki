@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseConcept } from "../../src/core/document";
+import { renderNewConcept } from "../../src/core/edit";
 import { parseLog } from "../../src/core/logRender";
+import { rawContentHash } from "../../src/core/raw";
 import { autoApproveRule, type AutoApproveSettings } from "../../src/service/autoApprove";
 import { KnowledgeService } from "../../src/service/knowledgeService";
 import { WriteService, type Writer } from "../../src/service/writeService";
@@ -114,10 +116,70 @@ describe("reject", () => {
     expect(parseLog(file("log.md")!).at(-1)!.reason).toMatch(/revert of commit c2\).*revert of commit c1\)/);
   });
 
+  it("undoes a draft together with the review request on top of it, instead of only the request", async () => {
+    const { writes, knowledge, file, settings } = setup();
+    settings.enabled = false;
+    await writes.write(agent(), "K", sourced(), "okf_create");
+    await writes.write(agent(), "K", { kind: "request_review", conceptId: "notes/flood", note: "Check the numbers." }, "okf_request_review");
+    await writes.reject("human:ys", "K", "notes/flood", "Wrong source.");
+    expect(file("notes/flood.md")).toBeUndefined();
+    expect(knowledge.reviewQueue()).toEqual([]);
+  });
+
+  it("rolls an edit back to what the person approved, not just past its review request", async () => {
+    const { writes, file, settings, later } = setup();
+    settings.enabled = false;
+    await writes.write(agent(), "K", sourced(), "okf_create");
+    const approved = await writes.write(person, "K", { kind: "verify", conceptId: "notes/flood", approve: true }, "approve");
+    const approvedText = file("notes/flood.md");
+    later();
+    await writes.write(agent(), "K", { kind: "update", conceptId: "notes/flood", ifMatch: approved.etag!, reason: "More.", patch: { tags_add: ["radar"] } }, "okf_update");
+    await writes.write(agent(), "K", { kind: "request_review", conceptId: "notes/flood", note: "Check the new tag." }, "okf_request_review");
+    await writes.reject("human:ys", "K", "notes/flood", "Not radar.");
+    expect(file("notes/flood.md")).toBe(approvedText);
+  });
+
+  it("also undoes a verification and a publication stacked on the write", async () => {
+    const { writes, file, settings } = setup();
+    settings.enabled = false;
+    const publisher = agent("claude-code", ["read", "write", "verify", "publish"]);
+    await writes.write(publisher, "K", sourced(), "okf_create");
+    const verified = await writes.write(publisher, "K", { kind: "verify", conceptId: "notes/flood" }, "okf_verify");
+    await writes.write(publisher, "K", { kind: "publish", conceptId: "notes/flood", ifMatch: verified.etag!, reason: "Looks right." }, "okf_publish");
+    await writes.reject("human:ys", "K", "notes/flood", "Not ready.");
+    expect(file("notes/flood.md")).toBeUndefined();
+  });
+
+  it("stops at a person's approval in between, so it never undoes only half", async () => {
+    const { writes, file, settings } = setup();
+    settings.enabled = false;
+    await writes.write(agent(), "K", sourced(), "okf_create");
+    await writes.write(person, "K", { kind: "verify", conceptId: "notes/flood", approve: true }, "approve");
+    await writes.write(agent(), "K", { kind: "request_review", conceptId: "notes/flood", note: "Check again." }, "okf_request_review");
+    await writes.reject("human:ys", "K", "notes/flood", "No need.");
+    const fm = parseConcept(file("notes/flood.md")!).frontmatter;
+    expect(fm["review_requested"]).toBeUndefined();
+    expect(fm["status"]).toBe("stable");
+  });
+
   it("needs a reason and an agent change to undo", async () => {
     const { writes } = setup();
     const err = async (p: Promise<unknown>) => p.then(() => null, (e: ServiceError) => e.code);
     expect(await err(writes.reject("human:ys", "K", "notes/flood", " "))).toBe("invalid-argument");
     expect(await err(writes.reject("human:ys", "K", "notes/flood", "Why."))).toBe("not-found");
+  });
+});
+
+describe("review queue", () => {
+  it("leaves out a raw source nobody cites yet, which no button could clear, but keeps an edited one", () => {
+    const raw = "\nรายงานประจำปี\n";
+    const provider = new MemoryProvider().set("K", new Map([
+      ["references/raw/fresh.md", renderNewConcept({ type: "Raw Source", title: "Fresh", language: "th", resource: "https://x", content_sha256: rawContentHash(raw) }, raw)],
+      ["references/raw/edited.md", renderNewConcept({ type: "Raw Source", title: "Edited", language: "th", resource: "https://y", content_sha256: rawContentHash(raw) }, "\nแก้ไขแล้ว\n")],
+    ]));
+    const knowledge = new KnowledgeService(provider, () => NOW);
+    expect(knowledge.reviewQueue().map((i) => [i.concept_id, i.reasons])).toEqual([["references/raw/edited", ["raw-modified"]]]);
+    // The work stays findable for an agent.
+    expect(knowledge.search(principal(), { unprocessed_raw: true }).hits.map((h) => h.concept_id)).toContain("references/raw/fresh");
   });
 });

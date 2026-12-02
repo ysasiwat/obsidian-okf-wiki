@@ -1,8 +1,9 @@
 # Lint codes
 
-Applies to OKF Wiki 0.7.0. `okf lint`, the `okf_lint` tool and the review queue report the same
-codes. Errors make `okf lint` exit with 1, and **Select all without errors** in the review queue
-skips notes that have one.
+Applies to OKF Wiki 0.7.0. `okf lint`, the `okf_lint` tool and the review queue use the same
+codes; the review queue lists a note for an error only, not for a warning or info. Errors make
+`okf lint` exit with 1, and **Select all without errors** in the review queue skips notes that
+have one.
 
 ## Bundle files
 

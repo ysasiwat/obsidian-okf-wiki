@@ -349,8 +349,10 @@ export default class OkfWikiPlugin extends Plugin {
   }
 
   /** Ask for a reason, then undo the agent's latest change to the note (DESIGN.md §9). */
-  openReject(bundle: string, conceptId: string): void {
+  async openReject(bundle: string, conceptId: string): Promise<void> {
     if (!this.settings.userId) return void new Notice("OKF Wiki: set your ID in the plugin settings first.");
+    // Say so before asking for a reason that could not be used.
+    if (!(await this.writes.canReject(bundle, conceptId))) return void new Notice("OKF Wiki: no agent change to this note in the last 7 days, so there is nothing to undo. Edit or delete it by hand.");
     new RejectModal(this.app, conceptId, async (reason) => {
       try {
         const r = await this.writes.reject(humanActor(this.settings), bundle, conceptId, reason);

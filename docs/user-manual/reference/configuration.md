@@ -38,6 +38,7 @@ A missing or invalid value uses the default. There are no environment variables.
 | Writes per minute | `30` | Per token, 1 to 1000. |
 | Writes per day | `500` | Per token, 1 to 100000. |
 | Your ID | empty | Recorded as `human:<id>` when you approve, revert and edit. Letters, digits and `. _ @ + -`, starting with a letter or digit, up to 64 characters. Approving needs it. |
+| Renew stale notes (days) | `90` | What **Renew** in the review queue does to a stale note: it records your verification and moves the note's `stale_after` this many days from today, 1 to 3650. |
 | Record your edits | on | Record you in a note's `generated` field when you leave it or stop typing for a minute. Needs your ID. |
 | Snapshots and audit | | Kept in the plugin folder's `state` subfolder for 7 days. **Revert a change…** opens the revert list. |
 

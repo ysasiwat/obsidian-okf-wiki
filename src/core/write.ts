@@ -93,6 +93,8 @@ export type WriteRequest =
   /** Add a verification; with approve (a person only) also draft -> stable. */
   | { kind: "verify"; conceptId: string; ifMatch?: string; note?: string; approve?: boolean }
   | { kind: "request_review"; conceptId: string; note: string }
+  /** A person checked a stale note and it still holds: verify it and move `stale_after` out by `days`. */
+  | { kind: "renew"; conceptId: string; ifMatch?: string; days: number }
   /** A person accepts edits to a raw source's text (re-records content_sha256). */
   | { kind: "rehash"; conceptId: string; ifMatch?: string }
   /** Record a person's edit in `generated`. */
@@ -293,6 +295,8 @@ export function planWrite(req: WriteRequest, ctx: WriteContext): WritePlan {
       return planVerify(req, ctx);
     case "request_review":
       return planRequestReview(req, ctx);
+    case "renew":
+      return planRenew(req, ctx);
     case "rehash":
       return planRehash(req, ctx);
     case "stamp":
@@ -542,6 +546,16 @@ function planRequestReview(req: Extract<WriteRequest, { kind: "request_review" }
   const note = checkReason(req.note, true)!;
   return planMeta(ctx, req.conceptId, undefined, "Review request", note, (c) => ({
     frontmatter: { ...c.frontmatter, review_requested: { by: ctx.actor, at: okfNow(ctx.now), note } },
+  }));
+}
+
+function planRenew(req: Extract<WriteRequest, { kind: "renew" }>, ctx: WriteContext): WritePlan {
+  humanOnly(ctx, "Renewing a note");
+  if (!Number.isInteger(req.days) || req.days < 1 || req.days > 3650) throw new WriteError("invalid-argument", "days must be a whole number from 1 to 3650");
+  const until = okfNow(new Date(ctx.now.getTime() + req.days * 86_400_000));
+  // Not a content change, so `generated` stays; the person checking it is a verification.
+  return planMeta(ctx, req.conceptId, req.ifMatch, "Verification", `Still valid; stale after ${until}.`, (c) => ({
+    frontmatter: { ...c.frontmatter, stale_after: until, verified: [...normalizeVerified(c.frontmatter), { by: ctx.actor, at: okfNow(ctx.now) }] },
   }));
 }
 

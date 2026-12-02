@@ -25,6 +25,8 @@ export interface PluginSettings {
   userId: string;
   /** Record a person's edits in `generated` (DESIGN.md §5). */
   stampHumanEdits: boolean;
+  /** Days **Renew** moves a stale note's `stale_after` out by (DESIGN.md §9). */
+  renewDays: number;
   /** Approve clean writes of listed tokens as process:auto-approve (DESIGN.md §5.3). */
   autoApprove: AutoApproveSettings;
   /** Let `okf serve` serve this vault while Obsidian is closed (ADR 0009). */
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   writesPerDay: 500,
   userId: "",
   stampHumanEdits: true,
+  renewDays: 90,
   autoApprove: { enabled: false, tokens: [], bundles: [] },
   headlessEnabled: true,
   headlessWrites: false,
@@ -99,6 +102,7 @@ export function sanitizeSettings(raw: unknown): PluginSettings {
     writesPerDay: positiveInt(o["writesPerDay"], DEFAULT_SETTINGS.writesPerDay, 100_000),
     userId: isString(o["userId"]) && USER_ID.test(o["userId"]) ? o["userId"] : "",
     stampHumanEdits: o["stampHumanEdits"] !== false,
+    renewDays: positiveInt(o["renewDays"], DEFAULT_SETTINGS.renewDays, 3650),
     autoApprove: sanitizeAutoApprove(o["autoApprove"]),
     headlessEnabled: o["headlessEnabled"] !== false,
     headlessWrites: o["headlessWrites"] === true,

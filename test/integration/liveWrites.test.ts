@@ -1,15 +1,16 @@
-// Write path against the plugin running in Obsidian. Skipped unless OKF_WIKI_WRITE_TOKEN
+// Write path against the plugin running in Obsidian. Skipped unless OKF_WIKI_LIVE_WRITE_TOKEN
 // (a token with the write scope) is set. Works under <bundle>/live-test/ in the
-// acme_retail sample; OKF_WIKI_VAULT lets it check files on disk.
+// acme_retail sample; OKF_WIKI_VAULT lets it check files on disk. Point it at a test vault
+// only: it writes. The token has its own name so no agent's token can switch it on.
 //
-//   OKF_WIKI_WRITE_TOKEN=okf_... OKF_WIKI_VAULT=/path/to/vault npx vitest run test/integration/liveWrites.test.ts
+//   OKF_WIKI_LIVE_WRITE_TOKEN=okf_... OKF_WIKI_VAULT=/path/to/vault npx vitest run test/integration/liveWrites.test.ts
 
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-const token = process.env["OKF_WIKI_WRITE_TOKEN"];
+const token = process.env["OKF_WIKI_LIVE_WRITE_TOKEN"];
 const vault = process.env["OKF_WIKI_VAULT"];
 const bundle = process.env["OKF_WIKI_BUNDLE"] ?? "acme_retail";
 const base = `http://127.0.0.1:${process.env["OKF_WIKI_PORT"] ?? "27150"}`;

@@ -1,8 +1,10 @@
 // Review Queue (DESIGN.md §9): concepts a person should look at, with Open, Approve (one or
-// several at once), Reject and, for edited raw sources, Accept.
+// several at once), Renew for stale notes, Reject and, for edited raw sources, Accept.
+// Which buttons an item gets comes from its reasons (queueActions.ts).
 
 import { ItemView, type WorkspaceLeaf } from "obsidian";
 import type OkfWikiPlugin from "../main";
+import { actionsFor } from "../service/queueActions";
 import { humanActor } from "./settings";
 import { ConfirmModal } from "./settingsTab";
 
@@ -46,7 +48,7 @@ export class ReviewQueueView extends ItemView {
       return;
     }
     const key = (i: Item) => `${i.bundle}/${i.concept_id}`;
-    const approvable = items.filter((i) => i.zone === "curated");
+    const approvable = items.filter((i) => actionsFor(i).approve);
     this.selected = new Set([...this.selected].filter((k) => approvable.some((i) => key(i) === k)));
     const bar = el.createDiv({ cls: "okf-wiki-review-bar" });
     bar.createEl("button", { text: "Select all without errors" }).addEventListener("click", () => {
@@ -65,7 +67,8 @@ export class ReviewQueueView extends ItemView {
     });
     for (const item of items) {
       const row = el.createDiv({ cls: "okf-wiki-review-item" });
-      if (item.zone === "curated") {
+      const act = actionsFor(item);
+      if (act.approve) {
         const box = row.createEl("input", { type: "checkbox" });
         box.checked = this.selected.has(key(item));
         box.addEventListener("change", () => {
@@ -82,11 +85,17 @@ export class ReviewQueueView extends ItemView {
       });
       row.createDiv({ text: `${item.bundle}/${item.concept_id} · ${item.reasons.join(", ")}`, cls: "setting-item-description" });
       const buttons = row.createDiv({ cls: "okf-wiki-review-actions" });
-      if (item.zone === "curated") {
+      if (act.approve) {
         buttons.createEl("button", { text: "Approve" }).addEventListener("click", () => void this.plugin.humanWrite(item.bundle, { kind: "verify", conceptId: item.concept_id, approve: true }, "Approved"));
       }
-      buttons.createEl("button", { text: "Reject" }).addEventListener("click", () => this.plugin.openReject(item.bundle, item.concept_id));
-      if (item.reasons.includes("raw-modified")) {
+      if (act.renew) {
+        const days = this.plugin.settings.renewDays;
+        const renew = buttons.createEl("button", { text: "Renew" });
+        renew.setAttr("aria-label", `Verify the note and move its stale date ${days} days from today`);
+        renew.addEventListener("click", () => void this.plugin.humanWrite(item.bundle, { kind: "renew", conceptId: item.concept_id, days }, `Renewed for ${days} days`));
+      }
+      buttons.createEl("button", { text: "Reject" }).addEventListener("click", () => void this.plugin.openReject(item.bundle, item.concept_id));
+      if (act.acceptRawEdit) {
         buttons.createEl("button", { text: "Accept raw edit" }).addEventListener("click", () => void this.plugin.humanWrite(item.bundle, { kind: "rehash", conceptId: item.concept_id }, "Accepted the raw edit"));
       }
     }

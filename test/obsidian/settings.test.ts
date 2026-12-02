@@ -38,6 +38,12 @@ describe("sanitizeSettings", () => {
     expect(sanitizeSettings({}).hookPhrases).not.toBe(DEFAULT_SETTINGS.hookPhrases);
   });
 
+  it("keeps renewDays as a whole number of days up to ten years, else the default", () => {
+    expect(DEFAULT_SETTINGS.renewDays).toBe(90);
+    expect(sanitizeSettings({ renewDays: 30 }).renewDays).toBe(30);
+    for (const bad of [0, -5, 1.5, 3651, "abc", null]) expect(sanitizeSettings({ renewDays: bad }).renewDays).toBe(90);
+  });
+
   it("never stores a plaintext token in settings", () => {
     const { token, record } = createTokenRecord({ name: "a" });
     expect(JSON.stringify(sanitizeSettings({ tokens: [record] }))).not.toContain(token);

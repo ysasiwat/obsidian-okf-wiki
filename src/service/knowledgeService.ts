@@ -562,13 +562,17 @@ export class KnowledgeService {
     return out;
   }
 
-  /** Concepts a person should look at, for the Review Queue view (all bundles, no token). */
+  /**
+   * Concepts a person should look at, for the Review Queue view (all bundles, no token).
+   * Only what a person decides: a raw source nobody cites yet (`raw-unreferenced`) is work for an
+   * agent, found with `unprocessed_raw`, and no queue button could clear it.
+   */
   reviewQueue(): { bundle: string; concept_id: string; title: string; status: Status | null; zone: string; reasons: string[] }[] {
     const items = [];
     for (const b of this.provider.bundles()) {
       const errors = new Map<string, string[]>();
       for (const d of this.lintAll(b)) {
-        if (d.severity === "error" || d.code === "raw-unreferenced") errors.set(d.path, [...(errors.get(d.path) ?? []), d.code]);
+        if (d.severity === "error") errors.set(d.path, [...(errors.get(d.path) ?? []), d.code]);
       }
       for (const c of b.model.concepts.values()) {
         if (c.status === "deprecated") continue;
